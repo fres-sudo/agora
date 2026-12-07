@@ -45,6 +45,15 @@ void main() {
           stockQuantity: 1,
         ),
         Product(
+          id: 4,
+          name: 'Inactive item',
+          categoryId: 1,
+          priceCents: 500,
+          costCents: 1,
+          stockQuantity: 1,
+          status: ProductStatus.inactive,
+        ),
+        Product(
           id: 3,
           name: 'Disabled category item',
           categoryId: 2,
@@ -81,5 +90,24 @@ void main() {
         {'kind': 'combo', 'name': 'Menu completo', 'priceCents': 1200},
       ],
     });
+  });
+
+  test('canonical JSON is stable across map insertion order', () {
+    const first = PublicMenuSnapshot(
+      menu: {'title': 'Sagra', 'currency': 'EUR'},
+      categories: [],
+      combos: [
+        {'kind': 'combo', 'name': 'Menu completo', 'priceCents': 1200},
+      ],
+    );
+    const second = PublicMenuSnapshot(
+      menu: {'currency': 'EUR', 'title': 'Sagra'},
+      categories: [],
+      combos: [
+        {'priceCents': 1200, 'name': 'Menu completo', 'kind': 'combo'},
+      ],
+    );
+
+    expect(first.canonicalJson, second.canonicalJson);
   });
 }

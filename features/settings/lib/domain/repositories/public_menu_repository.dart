@@ -7,7 +7,8 @@ abstract interface class PublicMenuRepository {
   Future<Result<PublicMenuConfiguration>> saveConfiguration(
     PublicMenuConfiguration configuration,
   );
-  Future<Result<String>> preview(PublicMenuConfiguration configuration);
+  Future<Result<MenuPreview>> preview(PublicMenuConfiguration configuration);
+  Stream<bool> watchUpdateAvailability();
   Future<Result<MenuPublication>> publish(
     PublicMenuConfiguration configuration,
   );
