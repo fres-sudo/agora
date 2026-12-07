@@ -27,7 +27,10 @@ class PublicMenuExporter {
     );
   }
 
-  Future<void> shareA4Poster(MenuPublication publication) async {
+  Future<void> shareA4Poster(
+    MenuPublication publication, {
+    String title = 'Menu',
+  }) async {
     final document = pw.Document();
     document.addPage(
       pw.Page(
@@ -37,11 +40,17 @@ class PublicMenuExporter {
             mainAxisSize: pw.MainAxisSize.min,
             children: [
               pw.Text(
-                'Scan to view our menu',
+                title,
+                textAlign: pw.TextAlign.center,
                 style: pw.TextStyle(
                   fontSize: 30,
                   fontWeight: pw.FontWeight.bold,
                 ),
+              ),
+              pw.SizedBox(height: 12),
+              pw.Text(
+                'Scansiona per vedere il menu',
+                style: const pw.TextStyle(fontSize: 18),
               ),
               pw.SizedBox(height: 28),
               pw.BarcodeWidget(

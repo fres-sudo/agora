@@ -40,6 +40,15 @@ class MenuTemplate {
   };
 }
 
+class MenuPreview {
+  const MenuPreview({required this.url, required this.expiresAt});
+
+  final String url;
+  final DateTime expiresAt;
+
+  bool isExpiredAt(DateTime now) => !now.toUtc().isBefore(expiresAt.toUtc());
+}
+
 /// Presentation choices that belong specifically to a published menu rather
 /// than to the POS store profile.
 class PublicMenuConfiguration {
@@ -171,10 +180,29 @@ class PublicMenuSnapshot {
     'combos': combos,
   };
 
-  /// Stable encoded representation used only for change detection. The source
-  /// lists are sorted by the builder, so ordinary reordering does not force an
-  /// unnecessary republish.
-  String get canonicalJson => jsonEncode(toJson());
+  /// Stable encoded representation used only for change detection. Map keys
+  /// are recursively sorted so serialization details do not create false
+  /// updates.
+  String get canonicalJson => jsonEncode(_canonicalValue(toJson()));
+
+  static Object? _canonicalValue(Object? value) => switch (value) {
+    Map<String, dynamic>() => {
+      for (final key in value.keys.toList()..sort())
+        key: _canonicalValue(value[key]),
+    },
+    List<dynamic>() => value.map(_canonicalValue).toList(growable: false),
+    _ => value,
+  };
+}
+
+class PublicMenuException implements Exception {
+  const PublicMenuException(this.message, {this.isOffline = false});
+
+  final String message;
+  final bool isOffline;
+
+  @override
+  String toString() => message;
 }
 
 class PublicMenuData {
@@ -183,10 +211,12 @@ class PublicMenuData {
     required this.templates,
     required this.publication,
     required this.hasUpdate,
+    this.hasOwnerCapability = true,
   });
 
   final PublicMenuConfiguration configuration;
   final List<MenuTemplate> templates;
   final MenuPublication? publication;
   final bool hasUpdate;
+  final bool hasOwnerCapability;
 }

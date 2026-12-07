@@ -1,6 +1,8 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
 #include "Generated.xcconfig"
 
+EXCLUDED_ARCHS[sdk=iphonesimulator*]=i386
+
 ASSET_PREFIX=dev
 BUNDLE_NAME=Agora Dev
 BUNDLE_DISPLAY_NAME=Agora Dev

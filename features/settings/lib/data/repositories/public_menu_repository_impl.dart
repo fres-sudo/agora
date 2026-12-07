@@ -7,6 +7,7 @@ import 'package:catalog/repositories/categories_repository.dart';
 import 'package:catalog/repositories/combos_repository.dart';
 import 'package:catalog/repositories/products_repository.dart';
 import 'package:crypto/crypto.dart';
+import 'package:errors/errors.dart';
 import 'package:feature_settings/data/sources/remote/public_menu_remote_data_source.dart';
 import 'package:feature_settings/domain/models/public_menu_models.dart';
 import 'package:feature_settings/domain/repositories/public_menu_repository.dart';
@@ -49,24 +50,31 @@ class PublicMenuRepositoryImpl extends Repository
   final PublicMenuSnapshotBuilder _snapshotBuilder;
 
   @override
-  Future<Result<PublicMenuData>> load() => safe('loadPublicMenu', () async {
+  Future<Result<PublicMenuData>> load() => _safe('loadPublicMenu', () async {
     final configuration = await _readConfiguration();
     final publication = await _readPublication();
     final templates = await _readCachedTemplates();
     final hasUpdate = publication == null
         ? false
         : (await _buildSnapshot(configuration)).$2 != publication.snapshotHash;
+    final hasOwnerCapability =
+        publication == null ||
+        await _secureStorage.read(
+              key: _capabilityKey(publication.remoteMenuId),
+            ) !=
+            null;
     return PublicMenuData(
       configuration: configuration,
       templates: templates,
       publication: publication,
       hasUpdate: hasUpdate,
+      hasOwnerCapability: hasOwnerCapability,
     );
   });
 
   @override
   Future<Result<List<MenuTemplate>>> refreshTemplates() =>
-      safe('refreshPublicMenuTemplates', () async {
+      _safe('refreshPublicMenuTemplates', () async {
         final templates = await _remoteDataSource.getTemplates();
         await _writeJson(
           _templateManifestKey,
@@ -78,14 +86,14 @@ class PublicMenuRepositoryImpl extends Repository
   @override
   Future<Result<PublicMenuConfiguration>> saveConfiguration(
     PublicMenuConfiguration configuration,
-  ) => safe('savePublicMenuConfiguration', () async {
+  ) => _safe('savePublicMenuConfiguration', () async {
     await _writeJson(_configurationKey, configuration.toJson());
     return configuration;
   });
 
   @override
-  Future<Result<String>> preview(PublicMenuConfiguration configuration) =>
-      safe('previewPublicMenu', () async {
+  Future<Result<MenuPreview>> preview(PublicMenuConfiguration configuration) =>
+      _safe('previewPublicMenu', () async {
         final snapshot = await _validatedSnapshot(configuration);
         return _remoteDataSource.createPreview(
           configuration: configuration,
@@ -94,9 +102,46 @@ class PublicMenuRepositoryImpl extends Repository
       });
 
   @override
+  Stream<bool> watchUpdateAvailability() {
+    late StreamController<bool> controller;
+    final subscriptions = <StreamSubscription<dynamic>>[];
+    var cancelled = false;
+
+    Future<void> check() async {
+      try {
+        final publication = await _readPublication();
+        final hasUpdate =
+            publication != null &&
+            (await _buildSnapshot(await _readConfiguration())).$2 !=
+                publication.snapshotHash;
+        if (!cancelled) controller.add(hasUpdate);
+      } on Exception catch (error) {
+        logger?.warning('[PublicMenu] Local update check failed: $error');
+      }
+    }
+
+    controller = StreamController<bool>(
+      onListen: () {
+        subscriptions.addAll([
+          _categoriesRepository.watchAllCategories().listen((_) => check()),
+          _productsRepository.watchAllProducts().listen((_) => check()),
+          _combosRepository.watchAllCombos().listen((_) => check()),
+        ]);
+      },
+      onCancel: () async {
+        cancelled = true;
+        for (final subscription in subscriptions) {
+          await subscription.cancel();
+        }
+      },
+    );
+    return controller.stream.distinct();
+  }
+
+  @override
   Future<Result<MenuPublication>> publish(
     PublicMenuConfiguration configuration,
-  ) => safe('publishPublicMenu', () async {
+  ) => _safe('publishPublicMenu', () async {
     final snapshotAndHash = await _buildSnapshot(configuration);
     final snapshot = snapshotAndHash.$1;
     if (!configuration.canPublish) {
@@ -125,24 +170,47 @@ class PublicMenuRepositoryImpl extends Repository
   });
 
   @override
-  Future<Result<void>> unpublish() => safe('unpublishPublicMenu', () async {
+  Future<Result<void>> unpublish() => _safe('unpublishPublicMenu', () async {
     final publication = await _readPublication();
     if (publication == null) return;
     final capability = await _secureStorage.read(
       key: _capabilityKey(publication.remoteMenuId),
     );
     if (capability == null) {
-      throw const PublicMenuValidationException(
-        'This device no longer has the owner capability needed to unpublish this menu.',
+      throw const PublicMenuCapabilityException(
+        'This public menu remains published, but this device no longer has the owner capability needed to unpublish it.',
       );
     }
     await _remoteDataSource.deleteMenu(
       menuId: publication.remoteMenuId,
       ownerCapability: capability,
     );
-    await _settingsRepository.deleteSetting(_publicationKey).unwrapAsync();
     await _secureStorage.delete(key: _capabilityKey(publication.remoteMenuId));
+    await _settingsRepository.deleteSetting(_publicationKey).unwrapAsync();
   });
+
+  Future<Result<T>> _safe<T>(
+    String operation,
+    Future<T> Function() block,
+  ) async {
+    try {
+      logger?.debug('[Repository] Calling $operation');
+      final result = Result.ok(await block());
+      logger?.debug('[Repository] Success $operation - result: $result');
+      return result;
+    } on PublicMenuRemoteException catch (error, stack) {
+      logger?.handle(error, stack, '[PublicMenu] $operation');
+      return Result.error(error);
+    } on PublicMenuValidationException catch (error, stack) {
+      logger?.handle(error, stack, '[PublicMenu] $operation');
+      return Result.error(error);
+    } on Exception catch (error, stack) {
+      logger?.handle(error, stack, '[PublicMenu] $operation');
+      return Result.error(
+        RepositoryException(error.toString(), stack.toString()),
+      );
+    }
+  }
 
   Future<MenuPublication> _createPublication(
     PublicMenuConfiguration configuration,
@@ -175,8 +243,8 @@ class PublicMenuRepositoryImpl extends Repository
       key: _capabilityKey(existing.remoteMenuId),
     );
     if (capability == null) {
-      throw const PublicMenuValidationException(
-        'This device no longer has the owner capability needed to update this menu.',
+      throw const PublicMenuCapabilityException(
+        'This public menu remains published, but this device no longer has the owner capability needed to update it.',
       );
     }
     return _remoteDataSource.updateMenu(
@@ -272,6 +340,10 @@ class PublicMenuRepositoryImpl extends Repository
   }
 
   String _capabilityKey(String menuId) => '$_capabilityKeyPrefix$menuId';
+}
+
+class PublicMenuCapabilityException extends PublicMenuValidationException {
+  const PublicMenuCapabilityException(super.message);
 }
 
 class PublicMenuValidationException implements Exception {

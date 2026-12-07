@@ -4,13 +4,16 @@ import 'package:bloc_exports/bloc_exports.dart';
 import 'package:feature_settings/domain/models/public_menu_models.dart';
 import 'package:feature_settings/domain/services/public_menu_exporter.dart';
 import 'package:feature_settings/presentation/blocs/public_menu_cubit.dart';
+import 'package:feature_settings/presentation/widgets/public_menu/menu_preview_sheet.dart';
 import 'package:feature_settings/presentation/widgets/settings_section_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:launcher/launcher.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:result/result.dart';
 import 'package:ui_kit/ui_kit.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:utils/utils.dart';
 
 /// Public menu publisher UI. It sends a fresh catalog snapshot only after the
 /// host taps Preview, Publish, or Update — catalog edits alone never leave the
@@ -82,7 +85,7 @@ class _PublicMenuSectionState extends State<PublicMenuSection> {
         _updateConfiguration(configuration);
         AppToast.success(context, message: 'Public menu settings saved');
       },
-      error: (error) => _showError(error),
+      error: _showError,
     );
   }
 
@@ -90,18 +93,25 @@ class _PublicMenuSectionState extends State<PublicMenuSection> {
     final configuration = _currentConfiguration();
     final cubit = context.read<PublicMenuCubit>();
     final save = await cubit.saveConfiguration(configuration);
-    if (save.isError || !mounted) {
-      if (save is Error<void>) _showError(save.error);
+    if (!mounted) return;
+    if (save case Error<void>(:final error)) {
+      _showError(error);
       return;
     }
     _updateConfiguration(configuration);
     final result = await cubit.preview(configuration);
     if (!mounted) return;
     result.when(
-      success: (url) => showModalBottomSheet<void>(
+      success: (preview) => showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
-        builder: (_) => _MenuPreviewSheet(url: url),
+        builder: (sheetContext) => MenuPreviewSheet(
+          preview: preview,
+          onCreateNewPreview: () {
+            Navigator.of(sheetContext).pop();
+            if (mounted) unawaited(_preview());
+          },
+        ),
       ),
       error: _showError,
     );
@@ -154,33 +164,56 @@ class _PublicMenuSectionState extends State<PublicMenuSection> {
           PublicMenuLoading() => const Center(
             child: CircularProgressIndicator(),
           ),
-          PublicMenuFailure(:final previous) when previous == null =>
-            _Unavailable(onRetry: _load),
-          PublicMenuReady(:final data) ||
+          PublicMenuFailure(previous: null, :final message) => _Unavailable(
+            message: message,
+            onRetry: _load,
+          ),
+          PublicMenuReady(:final data, :final operation, :final isOffline) =>
+            _buildReady(data, operation: operation, isOffline: isOffline),
           PublicMenuFailure(
             previous: final data?,
-          ) => _buildReady(data, state is PublicMenuReady && state.isWorking),
-          _ => _Unavailable(onRetry: _load),
+            :final message,
+            :final isOffline,
+          ) =>
+            _buildReady(data, isOffline: isOffline, errorMessage: message),
         };
       },
     );
   }
 
-  Widget _buildReady(PublicMenuData data, bool isWorking) {
+  Widget _buildReady(
+    PublicMenuData data, {
+    PublicMenuOperation? operation,
+    bool isOffline = false,
+    String? errorMessage,
+  }) {
     _setInitialValues(data.configuration);
     final configuration = _currentConfiguration();
     final publication = data.publication;
+    final isWorking = operation != null;
+    final canManage = data.hasOwnerCapability;
+    final selectedTemplate = _selectedTemplate(data.templates, configuration);
     return SettingsSectionScaffold(
       title: 'Public Menu',
       actionButton: AppButton.primary(
         label: 'Save changes',
-        isLoading: isWorking,
+        isLoading: operation == PublicMenuOperation.saving,
         onPressed: isWorking ? null : _save,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _StatusBanner(publication: publication, hasUpdate: data.hasUpdate),
+          _StatusBanner(
+            publication: publication,
+            hasUpdate: data.hasUpdate,
+            hasOwnerCapability: canManage,
+            isOffline: isOffline,
+            operation: operation,
+          ),
+          if (errorMessage != null) ...[
+            SizedBox(height: context.tokens.spacing.sm),
+            AppText.body(errorMessage, color: context.colors.destructive),
+          ],
           SizedBox(height: context.tokens.spacing.xl),
           AppText.titleMd('Menu details'),
           SizedBox(height: context.tokens.spacing.xs),
@@ -190,15 +223,26 @@ class _PublicMenuSectionState extends State<PublicMenuSection> {
             color: context.colors.mutedForeground,
           ),
           SizedBox(height: context.tokens.spacing.lg),
-          AppTextField(label: 'Public menu title', controller: _title),
+          AppTextField(
+            label: 'Public menu title',
+            controller: _title,
+            maxLength: 120,
+          ),
           SizedBox(height: context.tokens.spacing.md),
-          AppTextField(label: 'Subtitle (optional)', controller: _subtitle),
+          AppTextField(
+            label: 'Subtitle (optional)',
+            controller: _subtitle,
+            maxLength: 180,
+            enabled: _supports(selectedTemplate, 'subtitle'),
+          ),
           SizedBox(height: context.tokens.spacing.md),
           AppTextField(
             label: 'Disclaimer (optional)',
             controller: _disclaimer,
             maxLines: 2,
-            hintText: 'e.g. Allergens: ask our staff',
+            maxLength: 500,
+            enabled: _supports(selectedTemplate, 'disclaimer'),
+            hintText: 'e.g. Allergeni: chiedi allo staff',
           ),
           SizedBox(height: context.tokens.spacing.xl),
           Row(
@@ -207,6 +251,7 @@ class _PublicMenuSectionState extends State<PublicMenuSection> {
               AppButton.outline(
                 label: 'Refresh',
                 size: AppButtonSize.sm,
+                isLoading: operation == PublicMenuOperation.refreshing,
                 onPressed: isWorking
                     ? null
                     : () async {
@@ -226,6 +271,7 @@ class _PublicMenuSectionState extends State<PublicMenuSection> {
             _TemplateGallery(
               templates: data.templates,
               selectedId: configuration.templateId,
+              selectedVersion: configuration.templateVersion,
               onSelected: (template) => _updateConfiguration(
                 configuration.copyWith(
                   templateId: template.id,
@@ -239,17 +285,21 @@ class _PublicMenuSectionState extends State<PublicMenuSection> {
             contentPadding: EdgeInsets.zero,
             title: const AppText.body('Show product descriptions'),
             value: configuration.showDescriptions,
-            onChanged: (value) => _updateConfiguration(
-              configuration.copyWith(showDescriptions: value),
-            ),
+            onChanged: _supports(selectedTemplate, 'descriptions')
+                ? (value) => _updateConfiguration(
+                    configuration.copyWith(showDescriptions: value),
+                  )
+                : null,
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             title: const AppText.body('Show category icons'),
             value: configuration.showCategoryIcons,
-            onChanged: (value) => _updateConfiguration(
-              configuration.copyWith(showCategoryIcons: value),
-            ),
+            onChanged: _supports(selectedTemplate, 'categoryIcons')
+                ? (value) => _updateConfiguration(
+                    configuration.copyWith(showCategoryIcons: value),
+                  )
+                : null,
           ),
           SizedBox(height: context.tokens.spacing.lg),
           Wrap(
@@ -259,42 +309,86 @@ class _PublicMenuSectionState extends State<PublicMenuSection> {
               AppButton.outline(
                 label: 'Preview',
                 leadingIcon: const Icon(AgoraIcons.eye),
-                onPressed: isWorking ? null : _preview,
+                isLoading: operation == PublicMenuOperation.previewing,
+                onPressed: isWorking || isOffline ? null : _preview,
               ),
               AppButton.primary(
                 label: publication == null
                     ? 'Publish & generate QR'
                     : 'Update menu',
                 leadingIcon: const Icon(AgoraIcons.scan_qr_code),
-                isLoading: isWorking,
-                onPressed: isWorking ? null : _publish,
+                isLoading: operation == PublicMenuOperation.publishing,
+                onPressed:
+                    isWorking ||
+                        isOffline ||
+                        !canManage ||
+                        (publication != null && !data.hasUpdate)
+                    ? null
+                    : _publish,
               ),
               if (publication != null)
                 AppButton.destructive(
                   label: 'Unpublish',
-                  onPressed: isWorking ? null : _unpublish,
+                  isLoading: operation == PublicMenuOperation.unpublishing,
+                  onPressed: isWorking || isOffline || !canManage
+                      ? null
+                      : _unpublish,
                 ),
             ],
           ),
           if (publication != null) ...[
             SizedBox(height: context.tokens.spacing.xl),
-            _PublicationCard(publication: publication),
+            _PublicationCard(
+              publication: publication,
+              title: configuration.title.trim(),
+            ),
           ],
         ],
       ),
     );
   }
+
+  MenuTemplate? _selectedTemplate(
+    List<MenuTemplate> templates,
+    PublicMenuConfiguration configuration,
+  ) {
+    for (final template in templates) {
+      if (template.id == configuration.templateId &&
+          template.version == configuration.templateVersion) {
+        return template;
+      }
+    }
+    return null;
+  }
+
+  bool _supports(MenuTemplate? template, String option) =>
+      template?.options.contains(option) ?? false;
 }
 
 class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({required this.publication, required this.hasUpdate});
+  const _StatusBanner({
+    required this.publication,
+    required this.hasUpdate,
+    required this.hasOwnerCapability,
+    required this.isOffline,
+    required this.operation,
+  });
 
   final MenuPublication? publication;
   final bool hasUpdate;
+  final bool hasOwnerCapability;
+  final bool isOffline;
+  final PublicMenuOperation? operation;
 
   @override
   Widget build(BuildContext context) {
-    final message = publication == null
+    final message = publication != null && !hasOwnerCapability
+        ? 'This public menu remains published, but this device cannot update or unpublish it because the owner capability is unavailable. No recovery is available.'
+        : isOffline
+        ? 'Offline — cached templates are read-only. Reconnect to preview, publish, update, or unpublish. Nothing is queued.'
+        : operation == PublicMenuOperation.publishing
+        ? 'Publishing — the current local snapshot is being sent now.'
+        : publication == null
         ? 'Unpublished — guests cannot see your catalog yet.'
         : hasUpdate
         ? 'Update available — your local catalog differs from the published menu.'
@@ -325,11 +419,13 @@ class _TemplateGallery extends StatelessWidget {
   const _TemplateGallery({
     required this.templates,
     required this.selectedId,
+    required this.selectedVersion,
     required this.onSelected,
   });
 
   final List<MenuTemplate> templates;
   final String? selectedId;
+  final int? selectedVersion;
   final ValueChanged<MenuTemplate> onSelected;
 
   @override
@@ -338,7 +434,8 @@ class _TemplateGallery extends StatelessWidget {
     runSpacing: context.tokens.spacing.md,
     children: templates
         .map((template) {
-          final selected = template.id == selectedId;
+          final selected =
+              template.id == selectedId && template.version == selectedVersion;
           return Semantics(
             selected: selected,
             button: true,
@@ -347,7 +444,7 @@ class _TemplateGallery extends StatelessWidget {
               onTap: () => onSelected(template),
               borderRadius: BorderRadius.circular(context.tokens.radius.md),
               child: Container(
-                width: 220,
+                width: 240,
                 padding: EdgeInsets.all(context.tokens.spacing.md),
                 decoration: BoxDecoration(
                   border: Border.all(
@@ -361,15 +458,38 @@ class _TemplateGallery extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      AgoraIcons.file,
-                      color: context.colors.mutedForeground,
-                    ),
+                    if (template.thumbnailUrl case final url?)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          context.tokens.radius.sm,
+                        ),
+                        child: SvgPicture.network(
+                          url,
+                          height: 110,
+                          width: 208,
+                          fit: BoxFit.cover,
+                          placeholderBuilder: (_) => const SizedBox(
+                            height: 110,
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
+                        ),
+                      )
+                    else
+                      const SizedBox(
+                        height: 110,
+                        child: Center(child: Icon(AgoraIcons.file, size: 40)),
+                      ),
                     SizedBox(height: context.tokens.spacing.sm),
                     AppText.titleMd(template.name),
                     SizedBox(height: context.tokens.spacing.xxs),
                     AppText.bodySm(
                       template.description,
+                      color: context.colors.mutedForeground,
+                    ),
+                    SizedBox(height: context.tokens.spacing.xs),
+                    AppText.bodySm('Version ${template.version}'),
+                    AppText.bodySm(
+                      'Options: ${template.options.join(', ')}',
                       color: context.colors.mutedForeground,
                     ),
                   ],
@@ -383,9 +503,10 @@ class _TemplateGallery extends StatelessWidget {
 }
 
 class _PublicationCard extends StatelessWidget {
-  const _PublicationCard({required this.publication});
+  const _PublicationCard({required this.publication, required this.title});
 
   final MenuPublication publication;
+  final String title;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -409,17 +530,34 @@ class _PublicationCard extends StatelessWidget {
               SizedBox(height: context.tokens.spacing.xs),
               SelectableText(publication.publicUrl),
               SizedBox(height: context.tokens.spacing.md),
-              AppButton.outline(
-                label: 'Copy public link',
-                leadingIcon: const Icon(AgoraIcons.copy),
-                onPressed: () async {
-                  await Clipboard.setData(
-                    ClipboardData(text: publication.publicUrl),
-                  );
-                  if (context.mounted) {
-                    AppToast.success(context, message: 'Public link copied');
-                  }
-                },
+              Wrap(
+                spacing: context.tokens.spacing.sm,
+                runSpacing: context.tokens.spacing.sm,
+                children: [
+                  AppButton.outline(
+                    label: 'Copy public link',
+                    leadingIcon: const Icon(AgoraIcons.copy),
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: publication.publicUrl),
+                      );
+                      if (context.mounted) {
+                        AppToast.success(
+                          context,
+                          message: 'Public link copied',
+                        );
+                      }
+                    },
+                  ),
+                  AppButton.outline(
+                    label: 'Open public menu',
+                    leadingIcon: const Icon(AgoraIcons.arrow_up_right),
+                    onPressed: () => context.read<UrlLauncherBloc>().execute(
+                      Uri.parse(publication.publicUrl),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                  ),
+                ],
               ),
               SizedBox(height: context.tokens.spacing.sm),
               Wrap(
@@ -439,7 +577,8 @@ class _PublicationCard extends StatelessWidget {
                     leadingIcon: const Icon(AgoraIcons.file),
                     onPressed: () => _export(
                       context,
-                      (exporter) => exporter.shareA4Poster(publication),
+                      (exporter) =>
+                          exporter.shareA4Poster(publication, title: title),
                     ),
                   ),
                 ],
@@ -463,55 +602,9 @@ class _PublicationCard extends StatelessWidget {
   }
 }
 
-class _MenuPreviewSheet extends StatefulWidget {
-  const _MenuPreviewSheet({required this.url});
-
-  final String url;
-
-  @override
-  State<_MenuPreviewSheet> createState() => _MenuPreviewSheetState();
-}
-
-class _MenuPreviewSheetState extends State<_MenuPreviewSheet> {
-  late final WebViewController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..loadRequest(Uri.parse(widget.url));
-  }
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: SizedBox(
-      height: MediaQuery.sizeOf(context).height * .9,
-      child: Column(
-        children: [
-          Padding(
-            padding: EdgeInsets.all(context.tokens.spacing.md),
-            child: Row(
-              children: [
-                const Expanded(child: AppText.headingSm('Menu preview')),
-                AppIconButton.secondary(
-                  tooltip: 'Close',
-                  icon: const Icon(AgoraIcons.x_mark),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(child: WebViewWidget(controller: _controller)),
-        ],
-      ),
-    ),
-  );
-}
-
 class _NoTemplates extends StatelessWidget {
   const _NoTemplates({required this.onRetry});
+
   final Future<void> Function() onRetry;
 
   @override
@@ -522,12 +615,16 @@ class _NoTemplates extends StatelessWidget {
         'No templates are available yet. Connect to the internet and refresh.',
         color: context.colors.mutedForeground,
       ),
+      SizedBox(height: context.tokens.spacing.sm),
+      AppButton.outline(label: 'Retry', onPressed: onRetry),
     ],
   );
 }
 
 class _Unavailable extends StatelessWidget {
-  const _Unavailable({required this.onRetry});
+  const _Unavailable({required this.message, required this.onRetry});
+
+  final String message;
   final Future<void> Function() onRetry;
 
   @override
@@ -539,6 +636,8 @@ class _Unavailable extends StatelessWidget {
         SizedBox(height: context.tokens.spacing.sm),
         const AppText.titleMd('Public menu is unavailable'),
         SizedBox(height: context.tokens.spacing.xs),
+        AppText.body(message, textAlign: TextAlign.center),
+        SizedBox(height: context.tokens.spacing.sm),
         AppButton.outline(label: 'Retry', onPressed: onRetry),
       ],
     ),

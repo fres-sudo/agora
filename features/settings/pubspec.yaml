@@ -31,10 +31,13 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_secure_storage: ^10.0.0
+  flutter_svg: ^2.2.3
   i18n:
     path: ../../packages/i18n
   lan_hub:
     path: ../../packages/lan_hub
+  launcher:
+    path: ../../packages/launcher
   logger:
     path: ../../packages/logger
   payment_contracts:
@@ -62,3 +65,4 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   freezed: ^3.2.3
+  mocktail: ^1.0.4

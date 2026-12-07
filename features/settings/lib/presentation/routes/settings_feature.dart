@@ -54,6 +54,13 @@ class SettingsFeature extends AppFeature {
         combosRepository: ctx.read<CombosRepository>(),
       ),
     ),
+    Provider<PublicMenuRemoteDataSource>(
+      create: (ctx) => PublicMenuRemoteDataSource(
+        dio: Dio(BaseOptions(contentType: 'application/json')),
+        baseUrl: ctx.read<AppConfig>().publicMenuApiBaseUrl,
+      ),
+      dispose: (_, source) => source.close(),
+    ),
     RepositoryProvider<PublicMenuRepository>(
       create: (ctx) => PublicMenuRepositoryImpl(
         logger: ctx.read<Talker>(),
@@ -62,10 +69,7 @@ class SettingsFeature extends AppFeature {
         productsRepository: ctx.read<ProductsRepository>(),
         combosRepository: ctx.read<CombosRepository>(),
         secureStorage: ctx.read<FlutterSecureStorage>(),
-        remoteDataSource: PublicMenuRemoteDataSource(
-          dio: ctx.read<Dio>(),
-          baseUrl: ctx.read<AppConfig>().publicMenuApiBaseUrl,
-        ),
+        remoteDataSource: ctx.read<PublicMenuRemoteDataSource>(),
       ),
     ),
     // BLoCs
