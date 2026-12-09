@@ -61,16 +61,21 @@ class _FakePublicMenuRepository implements PublicMenuRepository {
     PublicMenuConfiguration configuration,
   ) async {
     publishCalls += 1;
-    return Result.ok(
-      MenuPublication(
-        remoteMenuId: 'menu-1',
-        publicUrl: 'https://agora.fres.space/m/public-slug',
-        templateId: configuration.templateId!,
-        templateVersion: configuration.templateVersion!,
-        snapshotHash: 'hash',
-        publishedAt: DateTime.utc(2026),
-      ),
+    final publication = MenuPublication(
+      remoteMenuId: 'menu-1',
+      publicUrl: 'https://agora.fres.space/m/public-slug',
+      templateId: configuration.templateId!,
+      templateVersion: configuration.templateVersion!,
+      snapshotHash: 'hash',
+      publishedAt: DateTime.utc(2026),
     );
+    data = PublicMenuData(
+      configuration: configuration,
+      templates: data.templates,
+      publication: publication,
+      hasUpdate: false,
+    );
+    return Result.ok(publication);
   }
 
   @override

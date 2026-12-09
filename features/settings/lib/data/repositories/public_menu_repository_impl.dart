@@ -181,12 +181,16 @@ class PublicMenuRepositoryImpl extends Repository
         'This public menu remains published, but this device no longer has the owner capability needed to unpublish it.',
       );
     }
-    await _remoteDataSource.deleteMenu(
-      menuId: publication.remoteMenuId,
-      ownerCapability: capability,
-    );
-    await _secureStorage.delete(key: _capabilityKey(publication.remoteMenuId));
+    try {
+      await _remoteDataSource.deleteMenu(
+        menuId: publication.remoteMenuId,
+        ownerCapability: capability,
+      );
+    } on PublicMenuRemoteException catch (error) {
+      if (error.statusCode != 404 && error.statusCode != 410) rethrow;
+    }
     await _settingsRepository.deleteSetting(_publicationKey).unwrapAsync();
+    await _secureStorage.delete(key: _capabilityKey(publication.remoteMenuId));
   });
 
   Future<Result<T>> _safe<T>(

@@ -37,7 +37,7 @@ class _MenuPreviewSheetState extends State<MenuPreviewSheet> {
           onPageStarted: (_) => _updateLoading(true),
           onPageFinished: (_) => _updateLoading(false),
           onWebResourceError: (error) {
-            if (error.isForMainFrame ?? false) {
+            if (mounted && (error.isForMainFrame ?? false)) {
               setState(() {
                 _loading = false;
                 _failed = true;

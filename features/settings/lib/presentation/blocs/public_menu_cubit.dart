@@ -143,7 +143,7 @@ class PublicMenuCubit extends Cubit<PublicMenuState> {
     emit(PublicMenuReady(current, operation: PublicMenuOperation.publishing));
     final result = await _repository.publish(configuration);
     return switch (result) {
-      Ok<MenuPublication>(:final value) => _publishSucceeded(
+      Ok<MenuPublication>(:final value) => await _publishSucceeded(
         value,
         configuration,
       ),
@@ -208,17 +208,22 @@ class PublicMenuCubit extends Cubit<PublicMenuState> {
     return Result.error(error);
   }
 
-  Result<MenuPublication> _publishSucceeded(
+  Future<Result<MenuPublication>> _publishSucceeded(
     MenuPublication publication,
     PublicMenuConfiguration configuration,
-  ) {
+  ) async {
+    final refreshed = await _repository.load();
+    if (refreshed case Ok<PublicMenuData>(:final value)) {
+      emit(PublicMenuReady(value));
+      return Result.ok(publication);
+    }
+
     final current = _readyData!;
     emit(
       PublicMenuReady(
         current.copyWith(
           configuration: configuration,
           publication: publication,
-          hasUpdate: false,
           hasOwnerCapability: true,
         ),
       ),
