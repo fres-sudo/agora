@@ -34,7 +34,7 @@ class ReportsFeature extends AppFeature {
             ..load(),
     ),
     ProxyProvider<AgoraDatabase, ClosingReportsDao>(
-      update: (_, db, __) => ClosingReportsDao(db),
+      update: (_, db, _) => ClosingReportsDao(db),
     ),
     RepositoryProvider<ClosingReportRepository>(
       create: (ctx) => ClosingReportRepositoryImpl(

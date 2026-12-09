@@ -1,7 +1,7 @@
 import 'package:app_settings/app_settings.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:bloc_exports/bloc_exports.dart';
-import 'package:feature_reports/data/mappers/closing_report_receipt_mapper.dart';
+import 'package:feature_reports/domain/mappers/closing_report_receipt_mapper.dart';
 import 'package:feature_reports/domain/models/closing_report.dart';
 import 'package:feature_reports/presentation/blocs/closing_report/closing_report_cubit.dart';
 import 'package:feature_reports/presentation/widgets/summary_card.dart';
@@ -47,8 +47,9 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
           curr.status == ClosingReportStatus.ready,
       listener: (context, state) {
         final cents = state.currentReport?.cashCountedCents;
-        _cashController.text =
-            cents != null ? (cents / 100).toStringAsFixed(2) : '';
+        _cashController.text = cents != null
+            ? (cents / 100).toStringAsFixed(2)
+            : '';
         _notesController.text = state.currentReport?.notes ?? '';
       },
       builder: (context, state) {
@@ -82,9 +83,7 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
 
         return SingleChildScrollView(
           padding: EdgeInsets.all(
-            isMobile
-                ? context.tokens.spacing.sm
-                : context.tokens.spacing.md,
+            isMobile ? context.tokens.spacing.sm : context.tokens.spacing.md,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,11 +145,7 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
     }
 
     return Row(
-      children: [
-        AppText.titleLg('Chiusura di Cassa'),
-        const Spacer(),
-        actions,
-      ],
+      children: [AppText.titleLg('Chiusura di Cassa'), const Spacer(), actions],
     );
   }
 
@@ -184,10 +179,7 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
           ? () => _onSave(context)
           : null,
       label: state.isSaving ? 'Salvataggio...' : label,
-      leadingIcon: Icon(
-        isSaved ? AgoraIcons.check : AgoraIcons.save,
-        size: 20,
-      ),
+      leadingIcon: Icon(isSaved ? AgoraIcons.check : AgoraIcons.save, size: 20),
     );
   }
 
@@ -246,7 +238,11 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
         value: fmt(report.totalRevenueCents),
         trend: '',
         isPositive: true,
-        icon: Icon(AgoraIcons.coin_alt, color: context.colors.primary, size: 20),
+        icon: Icon(
+          AgoraIcons.coin_alt,
+          color: context.colors.primary,
+          size: 20,
+        ),
       ),
       SummaryCard(
         title: 'IVA inclusa',
@@ -267,7 +263,11 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
         value: fmt(netRevenue),
         trend: '',
         isPositive: true,
-        icon: Icon(AgoraIcons.coin_alt, color: context.colors.success, size: 20),
+        icon: Icon(
+          AgoraIcons.coin_alt,
+          color: context.colors.success,
+          size: 20,
+        ),
       ),
       SummaryCard(
         title: 'Contanti',
@@ -281,7 +281,11 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
         value: fmt(report.cardRevenueCents),
         trend: '',
         isPositive: true,
-        icon: Icon(AgoraIcons.card_check, color: context.colors.primary, size: 20),
+        icon: Icon(
+          AgoraIcons.card_check,
+          color: context.colors.primary,
+          size: 20,
+        ),
       ),
       SummaryCard(
         title: 'Ordini annullati',
@@ -399,8 +403,7 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
                   ),
                   onChanged: (value) {
                     final euros = double.tryParse(value);
-                    final cents =
-                        euros != null ? (euros * 100).round() : null;
+                    final cents = euros != null ? (euros * 100).round() : null;
                     context.closingReportCubit.setCashCounted(cents);
                   },
                 ),
@@ -480,7 +483,7 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: history.length,
-          separatorBuilder: (_, __) =>
+          separatorBuilder: (_, _) =>
               SizedBox(height: context.tokens.spacing.xs),
           itemBuilder: (context, index) =>
               _ClosingReportHistoryItem(report: history[index]),
@@ -533,10 +536,7 @@ class _ClosingReportPageState extends State<ClosingReportPage> {
         case Ok():
           AppToast.success(context, message: 'Chiusura inviata alla stampante');
         case Error():
-          AppToast.error(
-            context,
-            message: 'Stampante non raggiungibile',
-          );
+          AppToast.error(context, message: 'Stampante non raggiungibile');
       }
     } catch (_) {
       if (!context.mounted) return;

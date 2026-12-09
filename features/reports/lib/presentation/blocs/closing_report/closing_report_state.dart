@@ -22,7 +22,8 @@ abstract class ClosingReportState with _$ClosingReportState {
 
   bool get isReady =>
       status == ClosingReportStatus.ready ||
-      status == ClosingReportStatus.saved;
+      status == ClosingReportStatus.saved ||
+      (status == ClosingReportStatus.error && currentReport != null);
 
   bool get isSaving => status == ClosingReportStatus.saving;
 }

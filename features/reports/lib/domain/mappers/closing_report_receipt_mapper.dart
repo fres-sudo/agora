@@ -41,9 +41,8 @@ extension ClosingReportReceiptMapper on ClosingReport {
       orderNumber: 'Z',
       createdAt: at,
       lines: const [],
-      // subtotalCents is revenue minus tax so the totals block computes
-      // subtotal + tax = total correctly.
-      subtotalCents: totalRevenueCents - totalTaxCents,
+      // The renderer subtracts discounts and adds tax after the subtotal.
+      subtotalCents: totalRevenueCents - totalTaxCents + totalDiscountCents,
       taxCents: totalTaxCents,
       discountCents: totalDiscountCents,
       totalCents: totalRevenueCents,

@@ -1,5 +1,4 @@
 import 'package:database/database.dart';
-import 'package:drift/drift.dart';
 import 'package:feature_reports/data/sources/local/daos/closing_reports_dao.dart';
 import 'package:feature_reports/domain/models/closing_report.dart';
 import 'package:feature_reports/domain/repositories/closing_report_repository.dart';
@@ -23,57 +22,55 @@ class ClosingReportRepositoryImpl extends Repository
   final ClosingReportsDao _dao;
 
   @override
-  Future<Result<ClosingReport>> buildForPeriod(
-    DateTime start,
-    DateTime end,
-  ) => safe('buildForPeriod', () async {
-    final orders = await _ordersRepository
-        .watchOrdersByDateRange(startDate: start, endDate: end)
-        .first;
+  Future<Result<ClosingReport>> buildForPeriod(DateTime start, DateTime end) =>
+      safe('buildForPeriod', () async {
+        final orders = await _ordersRepository
+            .watchOrdersByDateRange(startDate: start, endDate: end)
+            .first;
 
-    var revenue = 0;
-    var taxTotal = 0;
-    var discountTotal = 0;
-    var cash = 0;
-    var card = 0;
-    var completed = 0;
-    var voided = 0;
+        var revenue = 0;
+        var taxTotal = 0;
+        var discountTotal = 0;
+        var cash = 0;
+        var card = 0;
+        var completed = 0;
+        var voided = 0;
 
-    for (final order in orders) {
-      switch (order.status) {
-        case OrderStatus.completed:
-          completed++;
-          revenue += order.grandTotalCents;
-          taxTotal += order.taxCents;
-          discountTotal += order.discountCents;
-          switch (PaymentMethod.fromLabel(order.paymentMethod)) {
-            case PaymentMethod.cash:
-              cash += order.grandTotalCents;
-            case PaymentMethod.card:
-              card += order.grandTotalCents;
-            case null:
+        for (final order in orders) {
+          switch (order.status) {
+            case OrderStatus.completed:
+              completed++;
+              revenue += order.grandTotalCents;
+              taxTotal += order.taxCents;
+              discountTotal += order.discountCents;
+              switch (PaymentMethod.fromLabel(order.paymentMethod)) {
+                case PaymentMethod.cash:
+                  cash += order.grandTotalCents;
+                case PaymentMethod.card:
+                  card += order.grandTotalCents;
+                case null:
+                  break;
+              }
+            case OrderStatus.voided:
+              voided++;
+            case OrderStatus.pending:
+            case OrderStatus.paymentPending:
               break;
           }
-        case OrderStatus.voided:
-          voided++;
-        case OrderStatus.pending:
-        case OrderStatus.paymentPending:
-          break;
-      }
-    }
+        }
 
-    return ClosingReport(
-      periodStart: start,
-      periodEnd: end,
-      totalOrders: completed,
-      totalRevenueCents: revenue,
-      totalTaxCents: taxTotal,
-      totalDiscountCents: discountTotal,
-      cashRevenueCents: cash,
-      cardRevenueCents: card,
-      voidedOrders: voided,
-    );
-  });
+        return ClosingReport(
+          periodStart: start,
+          periodEnd: end,
+          totalOrders: completed,
+          totalRevenueCents: revenue,
+          totalTaxCents: taxTotal,
+          totalDiscountCents: discountTotal,
+          cashRevenueCents: cash,
+          cardRevenueCents: card,
+          voidedOrders: voided,
+        );
+      });
 
   @override
   Stream<List<ClosingReport>> watchAll() => _dao

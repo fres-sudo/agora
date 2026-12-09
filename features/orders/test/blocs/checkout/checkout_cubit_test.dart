@@ -84,13 +84,9 @@ void main() {
     provideDummy<Result<Product?>>(Result.error(Exception('dummy')));
     provideDummy<Result<Stock>>(Result.error(Exception('dummy')));
     provideDummy<CardPaymentStatus>(
-      const CardPaymentStatus(
-        readiness: CardPaymentReadiness.unsupported,
-      ),
+      const CardPaymentStatus(readiness: CardPaymentReadiness.unsupported),
     );
-    provideDummy<CardChargeResult>(
-      const CardChargeFailed(message: 'dummy'),
-    );
+    provideDummy<CardChargeResult>(const CardChargeFailed(message: 'dummy'));
   });
 
   setUp(() {
