@@ -15,17 +15,18 @@ part 'closing_report_state.dart';
 /// and exposes methods for updating the cash-count field, saving the closure,
 /// and streaming the history of past closures.
 class ClosingReportCubit extends Cubit<ClosingReportState> {
-  ClosingReportCubit({
-    required ClosingReportRepository closingReportRepository,
-  }) : _repo = closingReportRepository,
-       super(const ClosingReportState());
+  ClosingReportCubit({required ClosingReportRepository closingReportRepository})
+    : _repo = closingReportRepository,
+      super(const ClosingReportState());
 
   final ClosingReportRepository _repo;
   StreamSubscription<List<ClosingReport>>? _historySub;
 
   /// Loads today's aggregated totals and subscribes to the history stream.
   Future<void> load() async {
-    emit(state.copyWith(status: ClosingReportStatus.loading, errorMessage: null));
+    emit(
+      state.copyWith(status: ClosingReportStatus.loading, errorMessage: null),
+    );
 
     final now = DateTime.now();
     final startOfDay = DateTime(now.year, now.month, now.day);
@@ -39,7 +40,12 @@ class ClosingReportCubit extends Cubit<ClosingReportState> {
           (history) => emit(state.copyWith(history: history)),
           onError: (_) {},
         );
-        emit(state.copyWith(status: ClosingReportStatus.ready, currentReport: value));
+        emit(
+          state.copyWith(
+            status: ClosingReportStatus.ready,
+            currentReport: value,
+          ),
+        );
       case Error<ClosingReport>():
         emit(
           state.copyWith(
@@ -65,7 +71,9 @@ class ClosingReportCubit extends Cubit<ClosingReportState> {
     if (report == null) return;
     emit(
       state.copyWith(
-        currentReport: report.copyWith(notes: notes.trim().isEmpty ? null : notes.trim()),
+        currentReport: report.copyWith(
+          notes: notes.trim().isEmpty ? null : notes.trim(),
+        ),
       ),
     );
   }
@@ -73,13 +81,21 @@ class ClosingReportCubit extends Cubit<ClosingReportState> {
   /// Persists the current closure to the database.
   Future<void> save() async {
     final report = state.currentReport;
-    if (report == null) return;
-    emit(state.copyWith(status: ClosingReportStatus.saving));
+    if (report == null || report.isSaved || state.isSaving) return;
+    emit(
+      state.copyWith(status: ClosingReportStatus.saving, errorMessage: null),
+    );
 
     final result = await _repo.save(report);
     switch (result) {
       case Ok<ClosingReport>(:final value):
-        emit(state.copyWith(status: ClosingReportStatus.saved, currentReport: value));
+        emit(
+          state.copyWith(
+            status: ClosingReportStatus.saved,
+            currentReport: value,
+            errorMessage: null,
+          ),
+        );
       case Error<ClosingReport>():
         emit(
           state.copyWith(

@@ -1,10 +1,5 @@
 /// Whether the configured card terminal can accept a checkout.
-enum CardPaymentReadiness {
-  unsupported,
-  notConfigured,
-  loggedOut,
-  ready,
-}
+enum CardPaymentReadiness { unsupported, notConfigured, loggedOut, ready }
 
 /// Current provider and reader state shown to the operator.
 final class CardPaymentStatus {

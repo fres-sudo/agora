@@ -869,5 +869,71 @@ void main() {
         throwsA(anything),
       );
     });
+
+    test('upgrading from schema v11 to v12 adds closing reports and preserves '
+        'orders', () async {
+      final dbFile = File('${tempDir.path}/agora_v11_to_v12.sqlite');
+      final legacyDb = sqlite3.sqlite3.open(dbFile.path);
+      legacyDb.execute('''
+            CREATE TABLE orders_table (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NULL,
+              deleted_at INTEGER NULL,
+              status INTEGER NOT NULL DEFAULT 0,
+              order_type INTEGER NOT NULL DEFAULT 0,
+              subtotal INTEGER NOT NULL,
+              discount_total INTEGER NOT NULL DEFAULT 0,
+              tax_total INTEGER NOT NULL DEFAULT 0,
+              grand_total INTEGER NOT NULL,
+              payment_method TEXT NULL,
+              note TEXT NULL,
+              sync_id TEXT NULL,
+              employee_id INTEGER NULL,
+              payment_provider TEXT NULL,
+              payment_status TEXT NULL,
+              payment_attempt_id TEXT NULL,
+              payment_transaction_code TEXT NULL,
+              payment_error TEXT NULL
+            );
+          ''');
+      legacyDb.execute('''
+            INSERT INTO orders_table
+              (created_at, status, subtotal, grand_total, payment_method)
+            VALUES (1700000000, 1, 1200, 1200, 'Cash');
+          ''');
+      legacyDb.execute('PRAGMA user_version = 11;');
+      legacyDb.dispose();
+
+      final db = AgoraDatabase(NativeDatabase(dbFile));
+      addTearDown(db.close);
+
+      final historical = await db.select(db.ordersTable).getSingle();
+      expect(historical.grandTotal, 1200);
+      expect(historical.paymentMethod, 'Cash');
+
+      final id = await db
+          .into(db.closingReportsTable)
+          .insert(
+            ClosingReportsTableCompanion.insert(
+              periodStart: DateTime(2026, 9, 27),
+              periodEnd: DateTime(2026, 9, 27, 23),
+              totalOrders: 1,
+              totalRevenueCents: 1200,
+              totalTaxCents: 0,
+              totalDiscountCents: 0,
+              cashRevenueCents: 1200,
+              cardRevenueCents: 0,
+              voidedOrders: 0,
+              cashCountedCents: const Value(1200),
+            ),
+          );
+      final closingReport = await (db.select(
+        db.closingReportsTable,
+      )..where((table) => table.id.equals(id))).getSingle();
+
+      expect(closingReport.totalRevenueCents, 1200);
+      expect(closingReport.cashCountedCents, 1200);
+    });
   });
 }
