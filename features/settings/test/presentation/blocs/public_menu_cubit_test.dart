@@ -61,6 +61,12 @@ class _FakePublicMenuRepository implements PublicMenuRepository {
       snapshotHash: 'hash',
       publishedAt: DateTime.utc(2026),
     );
+    data = _copy(
+      data,
+      configuration: configuration,
+      publication: publication,
+      hasUpdate: false,
+    );
     return Future.value(Result.ok(publication));
   }
 
@@ -146,6 +152,12 @@ void main() {
       snapshotHash: 'hash',
       publishedAt: DateTime.utc(2026),
     );
+    repository.data = _copy(
+      repository.data,
+      configuration: configuration,
+      publication: publication,
+      hasUpdate: false,
+    );
     repository.publishCompleter!.complete(Result.ok(publication));
     await pending;
 
@@ -154,6 +166,33 @@ void main() {
     expect(state.data.publication, publication);
     expect(state.data.hasUpdate, isFalse);
     expect(state.data.hasOwnerCapability, isTrue);
+  });
+
+  test('catalog changes during publishing keep update available', () async {
+    await cubit.load();
+    repository.publishCompleter = Completer<Result<MenuPublication>>();
+    final pending = cubit.publish(configuration);
+    final publication = MenuPublication(
+      remoteMenuId: 'menu-1',
+      publicUrl: 'https://agora.fres.space/m/public-slug',
+      templateId: configuration.templateId!,
+      templateVersion: configuration.templateVersion!,
+      snapshotHash: 'published-hash',
+      publishedAt: DateTime.utc(2026),
+    );
+    repository.data = _copy(
+      repository.data,
+      configuration: configuration,
+      publication: publication,
+      hasUpdate: true,
+    );
+
+    repository.publishCompleter!.complete(Result.ok(publication));
+    await pending;
+
+    final state = cubit.state as PublicMenuReady;
+    expect(state.data.publication, publication);
+    expect(state.data.hasUpdate, isTrue);
   });
 
   test('local snapshot updates are reflected without publishing', () async {

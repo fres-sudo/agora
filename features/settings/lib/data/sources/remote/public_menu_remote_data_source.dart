@@ -16,6 +16,7 @@ class PublicMenuRemoteDataSource {
     if (_baseUrl.isEmpty ||
         uri == null ||
         !uri.hasScheme ||
+        uri.host.isEmpty ||
         (uri.scheme != 'https' && uri.scheme != 'http')) {
       throw const PublicMenuRemoteException(
         'Public menu publishing is not configured for this build.',
@@ -37,7 +38,7 @@ class PublicMenuRemoteDataSource {
   Uri _uri(String path) => Uri.parse('$_baseUrl$path');
 
   Future<List<MenuTemplate>> getTemplates() async {
-    _ensureConfigured();
+    _ensureSecureTransport();
     try {
       final response = await _dio.getUri(_uri('/v1/menu-templates'));
       final body = _map(response.data);
@@ -68,7 +69,7 @@ class PublicMenuRemoteDataSource {
     required PublicMenuConfiguration configuration,
     required PublicMenuSnapshot snapshot,
   }) async {
-    _ensureConfigured();
+    _ensureSecureTransport();
     try {
       final response = await _dio.postUri(
         _uri('/v1/menu-previews'),
@@ -204,9 +205,7 @@ class PublicMenuRemoteDataSource {
 
   bool _isWebUrl(String value) {
     final uri = Uri.tryParse(value);
-    return uri != null &&
-        uri.host.isNotEmpty &&
-        (uri.scheme == 'https' || uri.scheme == 'http');
+    return uri != null && uri.host.isNotEmpty && uri.scheme == 'https';
   }
 
   MenuPublication _publicationFromResponse(

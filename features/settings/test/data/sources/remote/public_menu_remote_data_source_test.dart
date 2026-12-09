@@ -153,6 +153,45 @@ void main() {
       );
     });
 
+    test('rejects a cleartext preview URL', () async {
+      when(() => dio.postUri(any(), data: any(named: 'data'))).thenAnswer(
+        (_) async => response({
+          'previewUrl': 'http://agora.fres.space/p/preview-token',
+          'expiresAt': '2026-01-01T12:15:00.000Z',
+        }, statusCode: 201),
+      );
+
+      expect(
+        () => source.createPreview(
+          configuration: configuration,
+          snapshot: snapshot,
+        ),
+        throwsA(isA<PublicMenuRemoteException>()),
+      );
+    });
+
+    test('requires HTTPS before sending a preview', () async {
+      source = PublicMenuRemoteDataSource(
+        dio: dio,
+        baseUrl: 'http://localhost:3001',
+      );
+
+      expect(
+        () => source.createPreview(
+          configuration: configuration,
+          snapshot: snapshot,
+        ),
+        throwsA(
+          isA<PublicMenuRemoteException>().having(
+            (error) => error.message,
+            'message',
+            'A secure HTTPS connection is required to manage a public menu.',
+          ),
+        ),
+      );
+      verifyNever(() => dio.postUri(any(), data: any(named: 'data')));
+    });
+
     test('classifies a connection failure as offline', () async {
       when(() => dio.postUri(any(), data: any(named: 'data'))).thenThrow(
         DioException(

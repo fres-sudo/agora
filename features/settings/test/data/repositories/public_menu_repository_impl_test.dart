@@ -20,6 +20,7 @@ class _MockRemote extends Mock implements PublicMenuRemoteDataSource {}
 
 class _FakeSettingsRepository implements SettingsRepository {
   final values = <String, String>{};
+  Exception? deleteError;
 
   @override
   Future<Result<String?>> getString(String key) async => Result.ok(values[key]);
@@ -32,6 +33,8 @@ class _FakeSettingsRepository implements SettingsRepository {
 
   @override
   Future<Result<String>> deleteSetting(String key) async {
+    final error = deleteError;
+    if (error != null) throw error;
     values.remove(key);
     return Result.ok(key);
   }
@@ -501,6 +504,47 @@ void main() {
         isNull,
       );
       expect((await repository.load().unwrapAsync()).publication, isNull);
+    },
+  );
+
+  test(
+    'failed local cleanup preserves the capability for an idempotent retry',
+    () async {
+      await repository.publish(configuration).unwrapAsync();
+      when(
+        () => remote.deleteMenu(
+          menuId: any(named: 'menuId'),
+          ownerCapability: any(named: 'ownerCapability'),
+        ),
+      ).thenAnswer((_) async {});
+      settings.deleteError = const FormatException('storage unavailable');
+
+      final firstAttempt = await repository.unpublish();
+
+      expect(firstAttempt, isA<Error<void>>());
+      expect(settings.values['public_menu.publication'], isNotNull);
+      expect(
+        await secureStorage.read(key: 'public_menu.owner_capability.menu-1'),
+        createdCapabilities.single,
+      );
+
+      settings.deleteError = null;
+      when(
+        () => remote.deleteMenu(
+          menuId: any(named: 'menuId'),
+          ownerCapability: any(named: 'ownerCapability'),
+        ),
+      ).thenThrow(
+        const PublicMenuRemoteException('Already removed', statusCode: 404),
+      );
+
+      await repository.unpublish().unwrapAsync();
+
+      expect(settings.values['public_menu.publication'], isNull);
+      expect(
+        await secureStorage.read(key: 'public_menu.owner_capability.menu-1'),
+        isNull,
+      );
     },
   );
 
